@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
@@ -17,23 +15,95 @@ namespace AmongUsLauncher
         Dictionary<string, string> versionDownloads = new Dictionary<string, string>();
         string configFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TOU-MiraLauncher");
         string configFile;
-
         private ComboBox comboBox1;
         private Button buttonInstall;
         private Button buttonDeleteAll;
         private Button buttonExit;
-
-        private int downloadPercent = 0;
 
         public AmongUsLauncher()
         {
             InitializeComponent();
             comboBox1.DropDownStyle = ComboBoxStyle.DropDownList;
             configFile = Path.Combine(configFolder, "config.json");
-            LoadVersions();
 
-            // Hook voor custom painting
-            buttonInstall.Paint += ButtonInstall_Paint;
+            // Check auto-update
+            _ = CheckForLauncherUpdate();
+
+            LoadVersions();
+        }
+
+        private async Task CheckForLauncherUpdate()
+        {
+            try
+            {
+                using HttpClient client = new HttpClient();
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("request");
+
+                string url = "https://api.github.com/repos/CooleKikker3/AmongUsLauncher/releases/latest";
+                string json = await client.GetStringAsync(url);
+                var release = JsonDocument.Parse(json).RootElement;
+
+                string tag = release.GetProperty("tag_name").GetString();
+                string latestVersion = tag.Replace("v", "");
+                string currentVersion = "0.0.2"; // pas hier je eigen versie aan
+
+                if (string.Compare(latestVersion, currentVersion) <= 0) return;
+
+                // Zoek ZIP in assets
+                string downloadUrl = null;
+                foreach (var asset in release.GetProperty("assets").EnumerateArray())
+                {
+                    string name = asset.GetProperty("name").GetString();
+                    if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        downloadUrl = asset.GetProperty("browser_download_url").GetString();
+                        break;
+                    }
+                }
+                if (downloadUrl == null) return;
+
+                var result = MessageBox.Show(
+                    $"Er is een nieuwe launcher-versie beschikbaar ({latestVersion}).\nWil je deze updaten?",
+                    "Update beschikbaar",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Information
+                );
+                if (result != DialogResult.Yes) return;
+
+                // Download ZIP
+                string tempZip = Path.Combine(configFolder, "tempLauncher.zip");
+                var data = await client.GetByteArrayAsync(downloadUrl);
+                File.WriteAllBytes(tempZip, data);
+
+                // Pak uit naar tijdelijke map
+                string tempExtract = Path.Combine(configFolder, "tempLauncher");
+                if (Directory.Exists(tempExtract)) Directory.Delete(tempExtract, true);
+                ZipFile.ExtractToDirectory(tempZip, tempExtract);
+
+                // Schrijf batchbestand dat de update uitvoert
+                string batchFile = Path.Combine(configFolder, "update.bat");
+                File.WriteAllText(batchFile,
+        $@"@echo off
+timeout /t 1 /nobreak > nul
+xcopy ""{tempExtract}\\*"" ""{AppDomain.CurrentDomain.BaseDirectory}"" /E /Y /I
+start """" ""{AppDomain.CurrentDomain.BaseDirectory}AmongUsLauncher.exe""
+rd /s /q ""{tempExtract}""
+del ""{tempZip}""
+del ""%~f0""");
+
+                // Start batch en sluit huidige launcher
+                Process.Start(new ProcessStartInfo()
+                {
+                    FileName = batchFile,
+                    UseShellExecute = true,
+                    CreateNoWindow = true
+                });
+                Application.Exit();
+            }
+            catch
+            {
+                // fouten negeren
+            }
         }
 
         private async void LoadVersions()
@@ -77,6 +147,7 @@ namespace AmongUsLauncher
                 }
             }
 
+            // Voeg bovenaan "Nieuwste Versie" toe
             if (newestVersion != null)
             {
                 comboBox1.Items.Insert(0, "Nieuwste Versie (" + newestVersion + ")");
@@ -105,6 +176,7 @@ namespace AmongUsLauncher
             string versionFolder = Path.Combine(configFolder, "versions", version);
             string exePath = Path.Combine(versionFolder, "Among Us.exe");
 
+            buttonInstall.Text = "LADEN…";
             buttonInstall.Enabled = false;
 
             if (!Directory.Exists(versionFolder) || !File.Exists(exePath))
@@ -112,7 +184,8 @@ namespace AmongUsLauncher
                 if (!versionDownloads.ContainsKey(version))
                 {
                     MessageBox.Show("Downloadlink voor deze versie niet gevonden.");
-                    ResetButton();
+                    buttonInstall.Text = "SPELEN";
+                    buttonInstall.Enabled = true;
                     return;
                 }
 
@@ -124,20 +197,26 @@ namespace AmongUsLauncher
             {
                 try
                 {
-                    ProcessStartInfo psi = new ProcessStartInfo(exePath) { WorkingDirectory = versionFolder };
+                    ProcessStartInfo psi = new ProcessStartInfo(exePath)
+                    {
+                        WorkingDirectory = versionFolder,
+                        UseShellExecute = true
+                    };
                     Process.Start(psi);
                     Application.Exit();
                 }
                 catch (Exception ex)
                 {
                     MessageBox.Show("Kan Among Us niet starten: " + ex.Message);
-                    ResetButton();
+                    buttonInstall.Text = "SPELEN";
+                    buttonInstall.Enabled = true;
                 }
             }
             else
             {
                 MessageBox.Show("Among Us.exe niet gevonden in de versie-map.");
-                ResetButton();
+                buttonInstall.Text = "SPELEN";
+                buttonInstall.Enabled = true;
             }
         }
 
@@ -147,12 +226,13 @@ namespace AmongUsLauncher
             if (amongUsPath == null)
             {
                 MessageBox.Show("Geen geldige Among Us installatie gevonden.");
-                ResetButton();
+                buttonInstall.Text = "SPELEN";
+                buttonInstall.Enabled = true;
                 return;
             }
 
             try { CopyDirectory(amongUsPath, versionFolder); }
-            catch (Exception ex) { MessageBox.Show("Fout bij kopiëren: " + ex.Message); ResetButton(); return; }
+            catch (Exception ex) { MessageBox.Show("Fout bij kopiëren: " + ex.Message); buttonInstall.Text = "SPELEN"; buttonInstall.Enabled = true; return; }
 
             string tempZip = Path.Combine(versionFolder, "release.zip");
 
@@ -160,38 +240,12 @@ namespace AmongUsLauncher
             {
                 using (HttpClient client = new HttpClient())
                 {
-                    using var response = await client.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead);
-                    response.EnsureSuccessStatusCode();
-
-                    var totalBytes = response.Content.Headers.ContentLength ?? -1L;
-                    var canReportProgress = totalBytes != -1;
-
-                    using var stream = await response.Content.ReadAsStreamAsync();
-                    using var fs = new FileStream(tempZip, FileMode.Create, FileAccess.Write, FileShare.None);
-
-                    var buffer = new byte[81920];
-                    long totalRead = 0;
-                    int read;
-                    downloadPercent = 0;
-
-                    while ((read = await stream.ReadAsync(buffer, 0, buffer.Length)) > 0)
-                    {
-                        await fs.WriteAsync(buffer, 0, read);
-                        totalRead += read;
-
-                        if (canReportProgress)
-                        {
-                            downloadPercent = (int)(totalRead * 100 / totalBytes);
-                            buttonInstall.Invalidate(); // trigger Paint
-                            buttonInstall.Text = $"LADEN… {downloadPercent}%";
-                            Application.DoEvents();
-                        }
-                    }
+                    var data = await client.GetByteArrayAsync(downloadUrl);
+                    File.WriteAllBytes(tempZip, data);
                 }
 
                 string tempExtract = Path.Combine(versionFolder, "temp_extract");
                 if (Directory.Exists(tempExtract)) Directory.Delete(tempExtract, true);
-
                 ZipFile.ExtractToDirectory(tempZip, tempExtract);
 
                 string bepInExFolder = null;
@@ -209,7 +263,8 @@ namespace AmongUsLauncher
                     MessageBox.Show("Geen BepInEx-map gevonden!");
                     Directory.Delete(tempExtract, true);
                     File.Delete(tempZip);
-                    ResetButton();
+                    buttonInstall.Text = "SPELEN";
+                    buttonInstall.Enabled = true;
                     return;
                 }
 
@@ -217,8 +272,6 @@ namespace AmongUsLauncher
 
                 Directory.Delete(tempExtract, true);
                 File.Delete(tempZip);
-                downloadPercent = 100;
-                buttonInstall.Invalidate();
             }
             catch (Exception ex)
             {
@@ -226,33 +279,9 @@ namespace AmongUsLauncher
             }
             finally
             {
-                ResetButton();
+                buttonInstall.Text = "SPELEN";
+                buttonInstall.Enabled = true;
             }
-        }
-
-        private void ButtonInstall_Paint(object sender, PaintEventArgs e)
-        {
-            if (downloadPercent <= 0) return;
-
-            var rect = buttonInstall.ClientRectangle;
-            rect.Width = rect.Width * downloadPercent / 100;
-
-            using (LinearGradientBrush brush = new LinearGradientBrush(rect, Color.Cyan, Color.DarkCyan, LinearGradientMode.Horizontal))
-            {
-                e.Graphics.FillRectangle(brush, rect);
-            }
-
-            // Tekst altijd in het midden tekenen
-            TextRenderer.DrawText(e.Graphics, buttonInstall.Text, buttonInstall.Font, buttonInstall.ClientRectangle, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        }
-
-        private void ResetButton()
-        {
-            downloadPercent = 0;
-            buttonInstall.Text = "SPELEN";
-            buttonInstall.Enabled = true;
-            buttonInstall.BackColor = Color.FromArgb(0, 192, 192);
-            buttonInstall.Invalidate();
         }
 
         private string GetAmongUsInstallPath()
@@ -339,14 +368,18 @@ namespace AmongUsLauncher
             buttonDeleteAll = new Button();
             buttonExit = new Button();
             SuspendLayout();
-
+            // 
+            // comboBox1
+            // 
             comboBox1.Font = new Font("Segoe UI", 14F);
             comboBox1.Location = new Point(12, 618);
             comboBox1.Name = "comboBox1";
             comboBox1.Size = new Size(473, 33);
             comboBox1.TabIndex = 0;
             comboBox1.SelectedIndexChanged += comboBox1_SelectedIndexChanged;
-
+            // 
+            // buttonInstall
+            // 
             buttonInstall.BackColor = Color.FromArgb(0, 192, 192);
             buttonInstall.Font = new Font("Unispace", 24.75F, FontStyle.Bold);
             buttonInstall.Location = new Point(12, 657);
@@ -356,10 +389,13 @@ namespace AmongUsLauncher
             buttonInstall.Text = "SPELEN";
             buttonInstall.UseVisualStyleBackColor = false;
             buttonInstall.Click += buttonInstall_Click;
-
+            // 
+            // buttonDeleteAll
+            // 
             buttonDeleteAll.BackColor = Color.Transparent;
             buttonDeleteAll.BackgroundImage = (Image)resources.GetObject("buttonDeleteAll.BackgroundImage");
             buttonDeleteAll.BackgroundImageLayout = ImageLayout.Zoom;
+            buttonDeleteAll.FlatAppearance.BorderSize = 0;
             buttonDeleteAll.FlatStyle = FlatStyle.Flat;
             buttonDeleteAll.Location = new Point(12, 12);
             buttonDeleteAll.Name = "buttonDeleteAll";
@@ -367,28 +403,30 @@ namespace AmongUsLauncher
             buttonDeleteAll.TabIndex = 2;
             buttonDeleteAll.UseVisualStyleBackColor = false;
             buttonDeleteAll.Click += buttonDeleteAll_Click;
-
+            // 
+            // buttonExit
+            // 
             buttonExit.BackColor = Color.Transparent;
             buttonExit.BackgroundImage = (Image)resources.GetObject("buttonExit.BackgroundImage");
             buttonExit.BackgroundImageLayout = ImageLayout.Zoom;
             buttonExit.FlatAppearance.BorderSize = 0;
             buttonExit.FlatStyle = FlatStyle.Flat;
-            buttonExit.Location = new Point(421, 12);
+            buttonExit.Location = new Point(416, 12);
             buttonExit.Name = "buttonExit";
             buttonExit.Size = new Size(75, 75);
             buttonExit.TabIndex = 3;
             buttonExit.UseVisualStyleBackColor = false;
             buttonExit.Click += buttonExit_Click;
-
+            // 
+            // AmongUsLauncher
+            // 
             BackgroundImage = (Image)resources.GetObject("$this.BackgroundImage");
-            BackgroundImageLayout = ImageLayout.Zoom;
+            BackgroundImageLayout = ImageLayout.Stretch;
             ClientSize = new Size(503, 757);
-
             Controls.Add(comboBox1);
             Controls.Add(buttonInstall);
             Controls.Add(buttonDeleteAll);
             Controls.Add(buttonExit);
-
             FormBorderStyle = FormBorderStyle.None;
             Name = "AmongUsLauncher";
             Text = "Among Us Launcher";
