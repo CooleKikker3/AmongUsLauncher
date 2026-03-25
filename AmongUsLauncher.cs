@@ -26,6 +26,12 @@ namespace AmongUsLauncher
             comboBox1.DropDownStyle = ComboBoxStyle.DropDownList;
             configFile = Path.Combine(configFolder, "config.json");
 
+            byte[] iconBytes = Properties.Resources.AppIcon;
+            using (MemoryStream ms = new MemoryStream(iconBytes))
+            {
+                this.Icon = new Icon(ms);
+            }
+
             // Check auto-update
             _ = CheckForLauncherUpdate();
 
@@ -45,7 +51,7 @@ namespace AmongUsLauncher
 
                 string tag = release.GetProperty("tag_name").GetString();
                 string latestVersion = tag.Replace("v", "");
-                string currentVersion = "0.0.2"; // pas hier je eigen versie aan
+                string currentVersion = "0.0.3"; // pas hier je eigen versie aan
 
                 if (string.Compare(latestVersion, currentVersion) <= 0) return;
 

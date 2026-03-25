@@ -6,13 +6,29 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
+	<AssemblyTitle>AmongUsLauncher</AssemblyTitle>
+	<AssemblyDescription>This app will manage your AmongUs Modded installations</AssemblyDescription>
+	<AssemblyCompany>Coen Vink</AssemblyCompany>
+	<AssemblyProduct>AmongUsLauncher</AssemblyProduct>
+	<AssemblyCopyright>© 2026 Coen Vink</AssemblyCopyright>
+	<AssemblyTrademark>Coen Vink</AssemblyTrademark>
+    <ApplicationIcon>red-among-us-character-png-733961695143060l33uuuh2kp.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="red-among-us-character-png-733961695143060l33uuuh2kp.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <Compile Update="Properties\Resources.Designer.cs">
       <DesignTime>True</DesignTime>
       <AutoGen>True</AutoGen>
       <DependentUpon>Resources.resx</DependentUpon>
+    </Compile>
+    <Compile Update="Properties\Settings.Designer.cs">
+      <DesignTimeSharedInput>True</DesignTimeSharedInput>
+      <AutoGen>True</AutoGen>
+      <DependentUpon>Settings.settings</DependentUpon>
     </Compile>
   </ItemGroup>
 
@@ -21,6 +37,13 @@
       <Generator>ResXFileCodeGenerator</Generator>
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="Properties\Settings.settings">
+      <Generator>SettingsSingleFileGenerator</Generator>
+      <LastGenOutput>Settings.Designer.cs</LastGenOutput>
+    </None>
   </ItemGroup>
 
 </Project>
